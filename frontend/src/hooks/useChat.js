@@ -4,7 +4,6 @@ import {
     fetchMessages,
     sendImageMessage,
     streamChatMessage,
-    deleteMessage,
 } from '../api/client'
 
 const STREAMING_ID = '__streaming__'
@@ -167,7 +166,8 @@ export function useChat(convId) {
                 streamStateRef.current.msgId = msg_id
             },
             onError: (message) => {
-                streamStateRef.current.isDone = true
+                // Drop partial text: the server doesn't save a failed reply
+                streamStateRef.current = { buffer: '', displayed: '', isDone: true, msgId: null }
                 setLoading(false)
                 setError(message)
                 setMessages(prev =>
@@ -191,17 +191,12 @@ export function useChat(convId) {
         handleStop()
 
         const oldMessages = [...messages]
-        const lastMsgId = lastMsg.id
 
         setMessages(prev => prev.slice(0, -1))
         setError(null)
         setLoading(true)
 
         try {
-            if (!String(lastMsgId).startsWith('temp-') && !String(lastMsgId).startsWith('msg-')) {
-                await deleteMessage(convId, lastMsgId)
-            }
-
             streamStateRef.current = { buffer: '', displayed: '', isDone: false, msgId: null }
             setStreamContent('')
             finalizeLockRef.current = false
@@ -217,12 +212,13 @@ export function useChat(convId) {
                     streamStateRef.current.msgId = msg_id
                 },
                 onError: (message) => {
-                    streamStateRef.current.isDone = true
+                    // Drop partial text: the server doesn't save a failed reply
+                    streamStateRef.current = { buffer: '', displayed: '', isDone: true, msgId: null }
                     setLoading(false)
                     setError(message)
                     setMessages(oldMessages)
                 },
-            })
+            }, { regenerate: true })
 
             abortRef.current = controller
         } catch (err) {

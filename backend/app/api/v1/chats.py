@@ -19,6 +19,7 @@ from reportlab.lib import colors
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, HRFlowable
 from reportlab.lib.enums import TA_LEFT, TA_RIGHT
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.rate_limit import limiter
 from app.core.security import get_current_user
@@ -34,7 +35,8 @@ from app.schemas import (
 )
 from app.services.chat_service import (
     create_conversation, get_conversation, list_conversations, delete_conversation,
-    send_message, get_messages, prepare_stream_message, send_message_with_image
+    send_message, get_messages, prepare_stream_message, prepare_regenerate, delete_replies_to,
+    send_message_with_image
 )
 from app.services.ai.gemini_service import stream_gemini_response
 
@@ -217,9 +219,16 @@ async def stream_message(
 ):
     get_conversation(db, conv_id, user_id=current_user.id)
 
-    user_msg, instruction, history = prepare_stream_message(
-        db, conv_id, body.content, use_documents=body.use_documents, user_id=current_user.id, model_name=body.model_name
-    )
+    if body.regenerate:
+        user_msg, instruction, history = prepare_regenerate(
+            db, conv_id, use_documents=body.use_documents, user_id=current_user.id
+        )
+    else:
+        user_msg, instruction, history = prepare_stream_message(
+            db, conv_id, body.content, use_documents=body.use_documents, user_id=current_user.id
+        )
+    # Read now: the request's session is closed before the generator below runs
+    user_msg_id, user_content, agent_id = user_msg.id, user_msg.content, user_msg.agent_id
 
     async def event_generator() -> AsyncGenerator[str, None]:
         import time
@@ -228,10 +237,10 @@ async def stream_message(
         assistant_msg_id = None
         token_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
-        yield f"data: {json.dumps({'user_msg_id': user_msg.id})}\n\n"
+        yield f"data: {json.dumps({'user_msg_id': user_msg_id})}\n\n"
 
         try:
-            async for item in stream_gemini_response(instruction, history, body.content, model_name=body.model_name):
+            async for item in stream_gemini_response(instruction, history, user_content, model_name=body.model_name):
                 if isinstance(item, dict) and "token_usage" in item:
                     token_usage = item["token_usage"]
                 else:
@@ -254,10 +263,14 @@ async def stream_message(
                 total_tokens=token_usage.get("total_tokens", 0),
                 response_time_ms=response_time_ms,
                 used_rag=body.use_documents,
-                agent_id=user_msg.agent_id
+                model_name=body.model_name or settings.gemini_model,
+                agent_id=agent_id
             )
             db.add(assistant_msg)
-            
+            db.flush()
+            if body.regenerate:
+                delete_replies_to(db, conv_id, user_msg_id, before_id=assistant_msg.id)
+
             conv = db.query(Conversation).filter(Conversation.id == conv_id).first()
             if conv:
                 conv.total_tokens += token_usage.get("total_tokens", 0)
@@ -294,6 +307,7 @@ async def post_image_message(
     conv_id: int,
     image: UploadFile = File(...),
     content: str = Form(default=""),
+    model_name: Optional[str] = Form(default=None, max_length=50),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -314,6 +328,7 @@ async def post_image_message(
             image_bytes=image_bytes,
             mime_type=mime_type,
             file_url=file_url,
+            model_name=model_name,
         )
     except HTTPException:
         raise

@@ -193,8 +193,9 @@ export const sendImageMessage = (convId, text, imageFile, modelName) => {
  * Stream a chat message using fetch + ReadableStream (SSE).
  * Calls onChunk(text) for each token, onDone({ msg_id, conv_id }) on completion,
  * onError(message) on failure. Returns an AbortController for cancellation.
+ * With { regenerate: true } the server replaces the reply to the latest user message.
  */
-export const streamChatMessage = (convId, content, useDocuments, modelName, { onChunk, onDone, onError }) => {
+export const streamChatMessage = (convId, content, useDocuments, modelName, { onChunk, onDone, onError }, { regenerate = false } = {}) => {
     const controller = new AbortController()
     const token = getAccessToken()
 
@@ -207,7 +208,7 @@ export const streamChatMessage = (convId, content, useDocuments, modelName, { on
                         'Content-Type': 'application/json',
                         'Authorization': `Bearer ${token}`,
                     },
-                    body: JSON.stringify({ content, use_documents: useDocuments, model_name: modelName }),
+                    body: JSON.stringify({ content, use_documents: useDocuments, model_name: modelName, regenerate }),
                     signal: controller.signal,
                 })
             } catch (err) {

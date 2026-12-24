@@ -3,6 +3,8 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql import func
 from fastapi import HTTPException
 
+from app.core.config import settings
+from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.models.message import Message
 from app.schemas import ConversationCreate
@@ -51,6 +53,21 @@ def delete_conversation(db: Session, conv_id: int, user_id: int | None = None) -
     conv = get_conversation(db, conv_id, user_id=user_id)
     db.delete(conv)
     db.commit()
+
+
+# ── Prompt building ───────────────────────────────────────────────────────────
+
+def build_instruction(conv: Conversation, agent: Agent, query: str = "", document_user_id: int | None = None) -> str:
+    """Combine the agent's instructions, the user's global prompt and, if requested, document context."""
+    instruction = agent.instruction_template
+    if conv.user and conv.user.system_prompt:
+        instruction += f"\n\n[USER GLOBAL INSTRUCTIONS]:\n{conv.user.system_prompt}"
+
+    if document_user_id is not None:
+        doc_context = retrieve_document_context(query, document_user_id)
+        if doc_context:
+            instruction += f"\n\n[DOCUMENT CONTEXT]:\nYou are a document-aware assistant. Use ONLY the provided context below to answer accurately. If the answer is not in the context, say you don't know based on the documents.\n{doc_context}"
+    return instruction
 
 
 # ── Message CRUD ──────────────────────────────────────────────────────────────
@@ -102,15 +119,9 @@ def send_message(db: Session, conv_id: int, user_content: str, use_documents: bo
     db.commit()
     db.refresh(user_msg)
     
-    # Combine Agent instruction + User's global system prompt
-    final_instruction = agent.instruction_template
-    if conv.user and conv.user.system_prompt:
-        final_instruction += f"\n\n[USER GLOBAL INSTRUCTIONS]:\n{conv.user.system_prompt}"
-        
-    if use_documents and user_id is not None:
-        doc_context = retrieve_document_context(user_content, user_id)
-        if doc_context:
-            final_instruction += f"\n\n[DOCUMENT CONTEXT]:\nYou are a document-aware assistant. Use ONLY the provided context below to answer accurately. If the answer is not in the context, say you don't know based on the documents.\n{doc_context}"
+    final_instruction = build_instruction(
+        conv, agent, user_content, document_user_id=user_id if use_documents else None
+    )
 
     # Call Gemini
     start_time = time.time()
@@ -135,6 +146,7 @@ def send_message(db: Session, conv_id: int, user_content: str, use_documents: bo
         total_tokens=token_usage.get("total_tokens", 0),
         response_time_ms=response_time_ms,
         used_rag=use_documents,
+        model_name=model_name or settings.gemini_model,
         agent_id=agent.id
     )
     db.add(assistant_msg)
@@ -163,7 +175,37 @@ def update_conversation(db: Session, conv_id: int, title: str, user_id: int | No
     return conv
 
 
-def prepare_stream_message(db: Session, conv_id: int, user_content: str, use_documents: bool = False, user_id: int | None = None, model_name: str | None = None):
+def prepare_regenerate(db: Session, conv_id: int, use_documents: bool = False, user_id: int | None = None):
+    """
+    Like prepare_stream_message, but answers the latest user message again.
+    The old reply is kept until the caller has a new one to save (see delete_replies_to).
+    """
+    conv = get_conversation(db, conv_id)
+    agent = get_agent_by_id(db, conv.agent_id)
+
+    messages = sorted(get_messages(db, conv_id), key=lambda m: m.id)
+    user_msg = next((m for m in reversed(messages) if m.role == "user"), None)
+    if user_msg is None:
+        raise HTTPException(status_code=400, detail="There is no message to regenerate a reply for.")
+
+    history = [{"role": m.role, "parts": [m.content]} for m in messages if m.id < user_msg.id]
+    instruction = build_instruction(
+        conv, agent, user_msg.content, document_user_id=user_id if use_documents else None
+    )
+    return user_msg, instruction, history
+
+
+def delete_replies_to(db: Session, conv_id: int, user_msg_id: int, before_id: int) -> None:
+    """Delete replies to a user message that are older than before_id. Does not commit."""
+    db.query(Message).filter(
+        Message.conversation_id == conv_id,
+        Message.role == "model",
+        Message.id > user_msg_id,
+        Message.id < before_id,
+    ).delete(synchronize_session=False)
+
+
+def prepare_stream_message(db: Session, conv_id: int, user_content: str, use_documents: bool = False, user_id: int | None = None):
     """
     Persists the user message and returns everything needed to start a Gemini stream:
     Returns (user_msg, agent_instruction, history).
@@ -199,11 +241,9 @@ def prepare_stream_message(db: Session, conv_id: int, user_content: str, use_doc
     db.commit()
     db.refresh(user_msg)
     
-    final_instruction = agent.instruction_template
-    if use_documents and user_id is not None:
-        doc_context = retrieve_document_context(user_content, user_id)
-        if doc_context:
-            final_instruction += f"\n\n[DOCUMENT CONTEXT]:\nYou are a document-aware assistant. Use ONLY the provided context below to answer accurately. If the answer is not in the context, say you don't know based on the documents.\n{doc_context}"
+    final_instruction = build_instruction(
+        conv, agent, user_content, document_user_id=user_id if use_documents else None
+    )
 
     return user_msg, final_instruction, history
 
@@ -259,7 +299,7 @@ def send_message_with_image(
     start_time = time.time()
     try:
         reply_text, token_usage = get_gemini_vision_response(
-            instruction=agent.instruction_template,
+            instruction=build_instruction(conv, agent),
             history=history,
             user_message=user_content,
             image_bytes=image_bytes,
@@ -280,6 +320,7 @@ def send_message_with_image(
         total_tokens=token_usage.get("total_tokens", 0),
         response_time_ms=response_time_ms,
         used_rag=False,
+        model_name=model_name or settings.gemini_model,
         agent_id=agent.id
     )
     db.add(assistant_msg)

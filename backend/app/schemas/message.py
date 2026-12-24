@@ -5,7 +5,9 @@ from typing import Optional, List
 class MessageCreate(BaseModel):
     content: str = Field(..., min_length=1, max_length=32000)
     use_documents: bool = False
-    model_name: Optional[str] = None
+    model_name: Optional[str] = Field(default=None, max_length=50)
+    # Replace the reply to the latest user message instead of adding a new message
+    regenerate: bool = False
 
 
 class MessageOut(BaseModel):

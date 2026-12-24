@@ -83,7 +83,7 @@ All API requests expect JSON request bodies and return JSON objects unless state
 ### Send Message (Real-Time SSE Stream)
 *   **Method**: `POST`
 *   **Path**: `/conversations/{conv_id}/messages/stream`
-*   **Request Body**: Same as standard message.
+*   **Request Body**: Same as standard message. Add `"regenerate": true` to replace the reply to the latest user message; `content` is then ignored and the old reply is kept if generation fails.
 *   **Response (200 OK)**: `text/event-stream` chunks containing tokens.
 
 ---
