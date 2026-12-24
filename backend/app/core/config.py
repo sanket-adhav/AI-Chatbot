@@ -7,7 +7,7 @@ class Settings(BaseSettings):
     database_url: str = Field("sqlite:///./chatbot.db", env="DATABASE_URL")
     rate_limit: str = Field("20/minute", env="RATE_LIMIT")
     allowed_origins: str = Field("http://localhost:5173,http://localhost:5174,http://localhost:5175", env="ALLOWED_ORIGINS")
-    gemini_model: str = Field("gemini-2.5-flash", env="GEMINI_MODEL")
+    gemini_model: str = Field("gemini-3.5-flash-lite", env="GEMINI_MODEL")
 
     # JWT
     jwt_secret: str = Field(..., min_length=32, env="JWT_SECRET")

@@ -14,6 +14,9 @@ export default function ChatPage({ user, onRefreshSidebar, onProfileUpdated }) {
     const highlightId = searchParams.get('highlight')
     const navigate = useNavigate()
 
+    const inputRef = useRef(null)
+    const restoreInput = useCallback((text, file) => inputRef.current?.restore(text, file), [])
+
     const {
         conversation,
         messages,
@@ -27,12 +30,11 @@ export default function ChatPage({ user, onRefreshSidebar, onProfileUpdated }) {
         handleSend,
         handleStop,
         handleRegenerate,
-    } = useChat(convId)
+    } = useChat(convId, { onSendFailed: restoreInput })
 
     const messagesAreaRef = useRef(null)
     const bottomRef = useRef(null)
     const highlightRef = useRef(null)
-    const inputRef = useRef(null)
 
     /* ================= AUTO SCROLL ================= */
     const hasScrolledInitial = useRef(false)
@@ -188,21 +190,21 @@ export default function ChatPage({ user, onRefreshSidebar, onProfileUpdated }) {
                             />
                         )}
 
-                        {error && (
-                            <div style={{
-                                textAlign: 'center',
-                                padding: '10px',
-                                color: 'var(--danger)',
-                                fontSize: '13px'
-                            }}>
-                                {error}
-                            </div>
-                        )}
-
                         <div ref={bottomRef} />
                     </div>
                 )}
             </div>
+
+            {error && (
+                <div role="alert" style={{
+                    textAlign: 'center',
+                    padding: '10px',
+                    color: 'var(--danger)',
+                    fontSize: '13px'
+                }}>
+                    {error}
+                </div>
+            )}
 
             {/* Input */}
             <InputBar

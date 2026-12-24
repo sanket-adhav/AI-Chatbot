@@ -96,8 +96,10 @@ def test_failed_regenerate_keeps_the_old_reply(stream, thread):
     assert thread() == [("user", "hi"), ("model", "good answer")]
 
 
-def test_regenerate_after_a_stopped_reply(stream, thread):
-    stream("hi", fail=True)  # leaves a question with no saved reply
+def test_regenerate_after_a_stopped_reply(stream, thread, conv_id, db_session):
+    # Stopping a reply leaves a saved question without an answer
+    db_session.add(Message(conversation_id=conv_id, role="user", content="hi"))
+    db_session.commit()
     stream("hi", reply="answer", regenerate=True)
     assert thread() == [("user", "hi"), ("model", "answer")]
 
@@ -111,6 +113,54 @@ def test_sending_the_same_text_twice_is_still_two_messages(stream, thread):
     stream("hi", reply="a")
     stream("hi", reply="b")
     assert thread() == [("user", "hi"), ("model", "a"), ("user", "hi"), ("model", "b")]
+
+
+def test_regenerate_sends_the_image_again(client, auth, conv_id, stream):
+    with patch("app.services.chat_service.get_gemini_vision_response", return_value=("a cat", USAGE)):
+        sent = client.post(f"/conversations/{conv_id}/messages/image", data={"content": "what is it?"},
+                           files={"image": ("a.png", PNG, "image/png")}, headers=auth).json()["user_message"]
+    try:
+        _, _, call = stream("what is it?", regenerate=True)
+    finally:
+        (UPLOAD_DIR / Path(sent["image_url"]).name).unlink()
+    assert call["user_message"] == ["what is it?", {"mime_type": "image/png", "data": PNG}]
+
+
+def test_regenerate_reports_a_missing_image(client, auth, conv_id, stream, thread):
+    _send_image(client, auth, conv_id)  # removes the stored file
+    before = thread()
+    resp, _, _ = stream("x", regenerate=True)
+    assert resp.status_code == 400
+    assert thread() == before
+
+
+# ── Failed sends ──────────────────────────────────────────────────────────────
+
+def test_failed_stream_does_not_save_the_question(stream, thread):
+    stream("hi", fail=True)
+    assert thread() == []
+    stream("hi", reply="answer")
+    assert thread() == [("user", "hi"), ("model", "answer")]
+
+
+def test_failed_message_does_not_save_the_question(client, auth, conv_id, thread):
+    with patch("app.services.chat_service.get_gemini_response", side_effect=RuntimeError("down")):
+        resp = client.post(f"/conversations/{conv_id}/messages", json={"content": "hi"}, headers=auth)
+    assert resp.status_code == 502
+    assert thread() == []
+
+
+def test_failed_image_message_saves_neither_question_nor_file(client, auth, conv_id, thread):
+    before = set(UPLOAD_DIR.iterdir())
+    with patch("app.services.chat_service.get_gemini_vision_response", side_effect=RuntimeError("down")):
+        resp = client.post(f"/conversations/{conv_id}/messages/image",
+                           files={"image": ("a.png", PNG, "image/png")}, headers=auth)
+    leftovers = set(UPLOAD_DIR.iterdir()) - before
+    for path in leftovers:
+        path.unlink()
+    assert resp.status_code == 502
+    assert thread() == []
+    assert leftovers == set()
 
 
 # ── Model tracking ────────────────────────────────────────────────────────────

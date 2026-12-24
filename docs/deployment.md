@@ -28,10 +28,11 @@ This document guides you through setting up and running **Icy Cassini** in local
     python -c "import secrets; print(secrets.token_urlsafe(48))"
     ```
 4.  **Database Migration**:
-    The system automatically creates database tables on startup. If you use Alembic migrations:
+    The system automatically creates missing database tables on startup. To manage the schema with Alembic (recommended for production), run this before the first start; it also works on a database the app has already created:
     ```bash
     alembic upgrade head
     ```
+    `alembic check` then reports any difference between the database and the models.
 5.  **Run Server**:
     ```bash
     uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload

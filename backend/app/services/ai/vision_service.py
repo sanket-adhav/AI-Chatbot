@@ -20,6 +20,14 @@ _generation_config = genai.types.GenerationConfig(
     top_p=0.95,
 )
 
+DEFAULT_IMAGE_PROMPT = "Please analyze this image in detail."
+
+
+def build_image_message(text: str, image_bytes: bytes, mime_type: str) -> list:
+    """Combine text and an image into one Gemini message."""
+    return [text or DEFAULT_IMAGE_PROMPT, {"mime_type": mime_type, "data": image_bytes}]
+
+
 def get_gemini_vision_response(
     instruction: str,
     history: list[dict],
@@ -35,11 +43,8 @@ def get_gemini_vision_response(
         generation_config=_generation_config,
     )
 
-    image_part = {"mime_type": mime_type, "data": image_bytes}
-    text_part = user_message if user_message else "Please analyze this image in detail."
-
     chat = model.start_chat(history=history)
-    response = chat.send_message([text_part, image_part])
+    response = chat.send_message(build_image_message(user_message, image_bytes, mime_type))
     prompt_tokens = getattr(response.usage_metadata, "prompt_token_count", 0) if hasattr(response, "usage_metadata") else 0
     completion_tokens = getattr(response.usage_metadata, "candidates_token_count", 0) if hasattr(response, "usage_metadata") else 0
     total_tokens = getattr(response.usage_metadata, "total_token_count", 0) if hasattr(response, "usage_metadata") else 0

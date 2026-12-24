@@ -1,10 +1,9 @@
 export const API_BASE_URL = 'http://localhost:8000'
 
-export const DEFAULT_MODEL = 'gemini-2.5-flash'
+export const DEFAULT_MODEL = 'gemini-3.5-flash-lite'
 
+// The backend only talks to Gemini, so list only Gemini models here
 export const MODEL_CHOICES = [
-    { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', desc: 'Fast, lightweight & highly capable' },
-    { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', desc: 'Reasoning, complex task handling' },
-    { id: 'gemini-1.5-flash', name: 'Gemini 1.5 Flash', desc: 'Previous generation speed optimized' },
-    { id: 'gemini-1.5-pro', name: 'Gemini 1.5 Pro', desc: 'Previous generation intelligence optimized' }
+    { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite', icon: '⚡' },
+    { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', icon: '✨' }
 ]

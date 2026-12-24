@@ -5,10 +5,12 @@ import {
     sendImageMessage,
     streamChatMessage,
 } from '../api/client'
+import { DEFAULT_MODEL } from '../utils/constants'
 
 const STREAMING_ID = '__streaming__'
 
-export function useChat(convId) {
+// onSendFailed(text, imageFile) is called when a message could not be answered and was not saved
+export function useChat(convId, { onSendFailed } = {}) {
     const [conversation, setConversation] = useState(null)
     const [messages, setMessages] = useState([])
     const [loading, setLoading] = useState(false)
@@ -16,7 +18,7 @@ export function useChat(convId) {
     const [loadingInit, setLoadingInit] = useState(false)
     const [error, setError] = useState(null)
     const [useDocuments, setUseDocuments] = useState(false)
-    const [selectedModelId, setSelectedModelId] = useState('gemini-2.5-flash')
+    const [selectedModelId, setSelectedModelId] = useState(DEFAULT_MODEL)
     const [streamContent, setStreamContent] = useState('')
 
     const streamStateRef = useRef({ buffer: '', displayed: '', isDone: false, msgId: null })
@@ -133,6 +135,7 @@ export function useChat(convId) {
                     prev.filter(m => m.id !== optimisticMsg.id)
                 )
                 setError('Failed to send image.')
+                onSendFailed?.(content, imageFile)
             } finally {
                 setLoading(false)
             }
@@ -173,11 +176,12 @@ export function useChat(convId) {
                 setMessages(prev =>
                     prev.filter(m => m.id !== optimisticUser.id)
                 )
+                onSendFailed?.(content)
             },
         })
 
         abortRef.current = controller
-    }, [convId, useDocuments, selectedModelId])
+    }, [convId, useDocuments, selectedModelId, onSendFailed])
 
     const handleRegenerate = useCallback(async () => {
         if (streaming || loading || messages.length < 2) return

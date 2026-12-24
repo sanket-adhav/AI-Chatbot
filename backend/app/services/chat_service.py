@@ -1,17 +1,26 @@
+import logging
 import time
+from pathlib import Path
+
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import func
 from fastapi import HTTPException
 
 from app.core.config import settings
+from app.core.uploads import UPLOAD_DIR, detect_image_type
 from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.models.message import Message
 from app.schemas import ConversationCreate
 from app.services.agent_service import get_agent_by_id
 from app.services.ai.gemini_service import get_gemini_response, stream_gemini_response
-from app.services.ai.vision_service import get_gemini_vision_response
+from app.services.ai.vision_service import build_image_message, get_gemini_vision_response
 from app.services.rag.retrieval_service import retrieve_document_context
+
+logger = logging.getLogger(__name__)
+
+# Shown in the chat when an image is sent without any text
+IMAGE_ONLY_TEXT = "📷 Image uploaded for analysis."
 
 
 # ── Conversation CRUD ─────────────────────────────────────────────────────────
@@ -133,6 +142,7 @@ def send_message(db: Session, conv_id: int, user_content: str, use_documents: bo
             model_name=model_name,
         )
     except Exception as e:
+        discard_message(db, user_msg.id)
         raise HTTPException(status_code=502, detail=f"Gemini API error: {str(e)}")
     response_time_ms = int((time.time() - start_time) * 1000)
 
@@ -173,6 +183,31 @@ def update_conversation(db: Session, conv_id: int, title: str, user_id: int | No
     db.commit()
     db.refresh(conv)
     return conv
+
+
+def discard_message(db: Session, msg_id: int) -> None:
+    """Remove a question that got no reply, so that sending it again doesn't save it twice."""
+    try:
+        db.query(Message).filter(Message.id == msg_id).delete(synchronize_session=False)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Could not discard unanswered message %s", msg_id)
+
+
+def rebuild_gemini_message(user_msg: Message) -> str | list:
+    """Return what was originally sent to Gemini for a saved user message, including its image."""
+    if not user_msg.image_url:
+        return user_msg.content
+    try:
+        image_bytes = (UPLOAD_DIR / Path(user_msg.image_url).name).read_bytes()
+    except FileNotFoundError:
+        raise HTTPException(status_code=400, detail="The image for this message is no longer available.")
+    mime_type = detect_image_type(image_bytes)
+    if mime_type is None:
+        raise HTTPException(status_code=400, detail="The image for this message can't be read.")
+    text = "" if user_msg.content == IMAGE_ONLY_TEXT else user_msg.content
+    return build_image_message(text, image_bytes, mime_type)
 
 
 def prepare_regenerate(db: Session, conv_id: int, use_documents: bool = False, user_id: int | None = None):
@@ -272,7 +307,7 @@ def send_message_with_image(
     ]
 
     # Display text for the user message bubble
-    display_text = user_content if user_content else "📷 Image uploaded for analysis."
+    display_text = user_content or IMAGE_ONLY_TEXT
 
     # Auto-title if first message
     if not past_messages:
@@ -307,6 +342,7 @@ def send_message_with_image(
             model_name=model_name,
         )
     except Exception as e:
+        discard_message(db, user_msg.id)
         raise HTTPException(status_code=502, detail=f"Gemini vision API error: {str(e)}")
     response_time_ms = int((time.time() - start_time) * 1000)
 

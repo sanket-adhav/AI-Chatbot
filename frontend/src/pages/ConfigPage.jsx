@@ -1,11 +1,12 @@
 import { useState, useEffect } from 'react'
 import { fetchAgents, createAgent, deleteAgent } from '../api/client'
+import { DEFAULT_MODEL } from '../utils/constants'
 
 const AGENT_ICONS_GRID = ['🤖', '💻', '✍️', '🧠', '🧙‍♂️', '⚡', '🦉', '🚀', '🛠️', '🎨']
 
 const INFO_ROWS = [
     { label: 'AI Provider', value: 'Google Gemini' },
-    { label: 'Model', value: 'gemini-2.5-flash' },
+    { label: 'Model', value: DEFAULT_MODEL },
     { label: 'Rate Limit', value: '20 req / minute per IP' },
     { label: 'Database', value: 'PostgreSQL, Chroma DB' },
     { label: 'API Status', value: null, live: true },

@@ -22,7 +22,7 @@ A production-grade, multi-agent AI chatbot platform built using **React**, **Fas
 - **Customizable Themes**: Multiple themes (Dark, Light, Ocean, Emerald) with persistent user preference storage.
 
 ### ⚙️ Backend (FastAPI & Python)
-- **Gemini AI Integration**: Supports `gemini-1.5-pro` and `gemini-1.5-flash` with dynamic model switching.
+- **Gemini AI Integration**: Supports `gemini-3.5-flash-lite` (default) and `gemini-3.8-flash` with dynamic model switching.
 - **Advanced Telemetry**: Detailed tracking of prompt tokens, completion tokens, response times, and RAG usage per message.
 - **Retrieval-Augmented Generation (RAG)**:
   - **Semantic Chunking**: Intelligent document splitting for better context retrieval.

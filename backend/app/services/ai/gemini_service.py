@@ -59,7 +59,7 @@ def get_gemini_response(
 async def stream_gemini_response(
     instruction: str,
     history: list[dict],
-    user_message: str,
+    user_message: str | list,
     model_name: str | None = None,
 ):
     model = genai.GenerativeModel(

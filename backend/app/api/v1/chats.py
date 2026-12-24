@@ -36,7 +36,7 @@ from app.schemas import (
 from app.services.chat_service import (
     create_conversation, get_conversation, list_conversations, delete_conversation,
     send_message, get_messages, prepare_stream_message, prepare_regenerate, delete_replies_to,
-    send_message_with_image
+    discard_message, rebuild_gemini_message, send_message_with_image
 )
 from app.services.ai.gemini_service import stream_gemini_response
 
@@ -228,7 +228,8 @@ async def stream_message(
             db, conv_id, body.content, use_documents=body.use_documents, user_id=current_user.id
         )
     # Read now: the request's session is closed before the generator below runs
-    user_msg_id, user_content, agent_id = user_msg.id, user_msg.content, user_msg.agent_id
+    user_msg_id, agent_id = user_msg.id, user_msg.agent_id
+    gemini_message = rebuild_gemini_message(user_msg)
 
     async def event_generator() -> AsyncGenerator[str, None]:
         import time
@@ -240,7 +241,7 @@ async def stream_message(
         yield f"data: {json.dumps({'user_msg_id': user_msg_id})}\n\n"
 
         try:
-            async for item in stream_gemini_response(instruction, history, user_content, model_name=body.model_name):
+            async for item in stream_gemini_response(instruction, history, gemini_message, model_name=body.model_name):
                 if isinstance(item, dict) and "token_usage" in item:
                     token_usage = item["token_usage"]
                 else:
@@ -249,6 +250,8 @@ async def stream_message(
 
         except Exception as exc:
             logger.error(f"Streaming error conv={conv_id}: {exc}")
+            if not body.regenerate:
+                discard_message(db, user_msg_id)
             yield f"data: {json.dumps({'error': str(exc)})}\n\n"
             return
 
@@ -331,8 +334,10 @@ async def post_image_message(
             model_name=model_name,
         )
     except HTTPException:
+        file_path.unlink(missing_ok=True)
         raise
     except Exception as e:
+        file_path.unlink(missing_ok=True)
         logger.error(f"Image message processing failed: {e}")
         raise HTTPException(status_code=500, detail="Failed to process image message.")
 

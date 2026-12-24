@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, forwardRef, useImperativeHandle } from 'react'
+import { DEFAULT_MODEL, MODEL_CHOICES } from '../../utils/constants'
 
 const InputBar = forwardRef(({ onSend, onStop, loading, streaming, disabled, isCentered, useDocuments, onToggleDocuments }, ref) => {
     const [value, setValue] = useState('')
@@ -11,21 +12,8 @@ const InputBar = forwardRef(({ onSend, onStop, loading, streaming, disabled, isC
 
     // Model Selector
     const [modelMenuOpen, setModelMenuOpen] = useState(false)
-    const [selectedModel, setSelectedModel] = useState({
-        id: 'gemini-2.5-flash',
-        name: 'Gemini 2.5 Flash',
-        provider: 'Google',
-        tag: 'New',
-        icon: '✨'
-    })
+    const [selectedModel, setSelectedModel] = useState(MODEL_CHOICES.find(m => m.id === DEFAULT_MODEL))
     const modelMenuRef = useRef(null)
-
-    const models = [
-        { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', provider: 'Google', tag: 'New', icon: '✨' },
-        { id: 'claude-3-5-sonnet', name: 'Claude 3.5 Sonnet', provider: 'Anthropic', tag: 'Max', icon: '🎭' },
-        { id: 'o1-preview', name: 'o1-preview', provider: 'OpenAI', tag: 'Plus', icon: '🌀' },
-        { id: 'gpt-4o', name: 'GPT-4o', provider: 'OpenAI', tag: 'Plus', icon: '🤖' }
-    ]
 
     // Actions Dropdown
     const [actionsMenuOpen, setActionsMenuOpen] = useState(false)
@@ -33,6 +21,11 @@ const InputBar = forwardRef(({ onSend, onStop, loading, streaming, disabled, isC
 
     useImperativeHandle(ref, () => ({
         setValue: (v) => setValue(v),
+        // Put back a message that failed to send, unless something new was typed meanwhile
+        restore: (text, file) => {
+            setValue(prev => prev || text)
+            if (file) attachImage(file)
+        },
         focus: () => textareaRef.current?.focus()
     }))
 
@@ -135,13 +128,17 @@ const InputBar = forwardRef(({ onSend, onStop, loading, streaming, disabled, isC
         }
     }
 
-    const handleFileChange = (e) => {
-        const file = e.target.files?.[0]
-        if (!file) return
+    const attachImage = (file) => {
         setImageFile(file)
         const reader = new FileReader()
         reader.onloadend = () => setImagePreview(reader.result)
         reader.readAsDataURL(file)
+    }
+
+    const handleFileChange = (e) => {
+        const file = e.target.files?.[0]
+        if (!file) return
+        attachImage(file)
         e.target.value = ''
     }
 
@@ -297,9 +294,9 @@ const InputBar = forwardRef(({ onSend, onStop, loading, streaming, disabled, isC
 
                             {modelMenuOpen && (
                                 <div className="model-dropdown-perplexity">
-                                    <div className="model-dropdown-header">Upgrade for best models</div>
+                                    <div className="model-dropdown-header">Choose a model</div>
                                     <div className="model-list">
-                                        {models.map(m => (
+                                        {MODEL_CHOICES.map(m => (
                                             <button
                                                 key={m.id}
                                                 className={`model-item ${selectedModel.id === m.id ? 'selected' : ''}`}
@@ -313,7 +310,6 @@ const InputBar = forwardRef(({ onSend, onStop, loading, streaming, disabled, isC
                                                     <div className="model-item-info">
                                                         <div className="model-item-name">
                                                             {m.name}
-                                                            {m.tag && <span className={`model-tag tag-${m.tag.toLowerCase()}`}>{m.tag}</span>}
                                                         </div>
                                                     </div>
                                                 </div>
